@@ -1,0 +1,970 @@
+问题 → 原因 → 解决方案 → 命令/代码修改
+
+---
+
+# 一、整体目标
+
+
+1. 在 Windows + Docker Desktop + WSL 环境中部署 `ruoyi-ai`
+2. 构建并运行：
+
+   * `ruoyi-ai-backend`
+   * `ruoyi-ai-admin`
+   * `ruoyi-ai-web`
+   * MySQL / Redis / Weaviate
+3. 接入 Dify 聊天助手
+4. 解决多轮会话问题
+5. 最后整理项目上传 GitHub，方便组员 clone 后直接部署
+
+---
+
+# 二、部署过程中遇到的问题与解决方案
+
+---
+
+## 1. `docker-compose up -d` 拉取镜像时报错：`dockerDesktopLinuxEngine` 找不到
+
+### 现象
+
+一开始执行：
+
+```powershell
+docker-compose up -d
+```
+
+报错类似：
+
+```text
+open //./pipe/dockerDesktopLinuxEngine: The system cannot find the file specified
+```
+
+### 原因
+
+Docker Desktop 没有正常启动，或者 Linux engine 没启动。
+
+### 解决
+
+先启动 Docker Desktop，确认 Docker 可用。
+
+### 验证命令
+
+```powershell
+docker version
+docker info
+```
+
+---
+
+## 2. `ruoyi-ai-admin` 镜像拉取失败
+
+### 现象
+
+```text
+Error pull access denied for ruoyi-ai-admin
+```
+
+### 原因
+
+`docker-compose.yaml` 里使用的是本地镜像名：
+
+```yaml
+image: ruoyi-ai-admin:latest
+```
+
+不是远程公共镜像，需要你本地自己构建。
+
+### 解决
+
+分别构建三个本地镜像：
+
+* `ruoyi-ai-backend`
+* `ruoyi-ai-admin`
+* `ruoyi-ai-web`
+
+---
+
+## 3. 构建 `ruoyi-ai-web` 时报 `COPY /service not found`
+
+### 现象
+
+在错误目录执行：
+
+```powershell
+docker build -t ruoyi-ai-web:v2.0.5 .
+```
+
+报：
+
+```text
+COPY /service /app
+/service: not found
+```
+
+### 原因
+
+你当时在 `E:\ruoyi-web` 下直接 build，但 Dockerfile 预期的构建上下文不是这个目录。
+
+### 解决
+
+不要手工在错误目录 build，要使用项目自带的构建脚本。
+
+---
+
+## 4. 一键部署脚本 `deploy-en.sh` 报 `$'\r': command not found`
+
+### 现象
+
+```text
+deploy-en.sh: line 2: $'\r': command not found
+```
+
+### 原因
+
+脚本是 Windows CRLF 换行，bash 需要 LF。
+
+### 解决
+
+把脚本改成 LF。
+
+### 可用方法
+
+用 VS Code / Notepad++ 改行尾为 LF。
+
+---
+
+## 5. 一键部署脚本运行时 GitHub 克隆失败 / TLS 错误
+
+### 现象
+
+```text
+fatal: unable to access 'https://github.com/ageerle/ruoyi-admin/': GnuTLS recv error
+```
+
+### 原因
+
+网络波动，WSL/Git TLS 连接不稳定。
+
+### 解决
+
+手工提前 clone 了需要的仓库，放到部署目录里。
+
+### 最终部署目录里有：
+
+```text
+ruoyi-ai-deploy/
+  ruoyi-ai/
+  ruoyi-admin/
+  ruoyi-web/
+```
+
+这样脚本后续就能继续跑。
+
+---
+
+## 6. 构建后端镜像时 `openjdk:17-jdk not found`
+
+### 现象
+
+```powershell
+docker pull openjdk:17-jdk
+```
+
+报：
+
+```text
+not found
+```
+
+### 原因
+
+这个标签已不可用或不稳定。
+
+### 解决
+
+改为：
+
+```dockerfile
+FROM eclipse-temurin:17-jdk
+```
+
+### 你最终做法
+
+手工修改了后端 Dockerfile，把：
+
+```dockerfile
+FROM openjdk:17-jdk
+```
+
+改成：
+
+```dockerfile
+FROM eclipse-temurin:17-jdk
+```
+
+---
+
+## 7. 后端镜像中 `npx` 不存在，MCP 启动失败
+
+### 现象
+
+后端日志报：
+
+```text
+Cannot run program "npx": No such file or directory
+```
+
+### 原因
+
+后端镜像里只有 JDK，没有 Node / npm / npx。
+
+### 解决
+
+在后端 Dockerfile 里安装 nodejs、npm、npx。
+
+### 你实际加的内容
+
+类似：
+
+```dockerfile
+RUN apt-get update \
+    && apt-get install -y nodejs npm \
+    && npm install -g npx \
+    && apt-get clean
+```
+
+### 结果
+
+后端日志变成：
+
+```text
+✓ MCP server [howtocook-mcp] started successfully
+```
+
+---
+
+## 8. 端口冲突：3306 / 6379 被占用
+
+### 现象
+
+`docker compose up -d` 报：
+
+```text
+Bind for 0.0.0.0:3306 failed: port is already allocated
+Bind for 0.0.0.0:6379 failed: port is already allocated
+```
+
+### 原因
+
+你本机已有旧的 MySQL / Redis 容器：
+
+* `ruoyi-local-mysql`
+* `ruoyi-local-redis`
+
+### 解决方案 A
+
+把新环境端口改掉：
+
+* MySQL: `3307:3306`
+* Redis: `6380:6379`
+
+### 解决方案 B
+
+停掉旧容器：
+
+```powershell
+docker stop ruoyi-local-mysql ruoyi-local-redis
+docker rm ruoyi-local-mysql ruoyi-local-redis
+```
+
+---
+
+## 9. 后端启动报表不存在：`chat_model doesn't exist`
+
+### 现象
+
+后端日志：
+
+```text
+Table 'ruoyi-ai.chat_model' doesn't exist
+```
+
+### 原因
+
+MySQL 初始化脚本没正确挂进去，数据库表没建完整。
+
+### 解决
+
+确认 `mysql-init/ruoyi-ai.sql` 已挂载到：
+
+```yaml
+./mysql-init:/docker-entrypoint-initdb.d
+```
+
+并重建 MySQL 数据卷，让初始化重新执行。
+
+### 你看到的成功日志
+
+MySQL 日志里有：
+
+```text
+running /docker-entrypoint-initdb.d/ruoyi-ai.sql
+MySQL init process done
+```
+
+---
+
+## 10. 后端启动后又报字段不存在：`provider_name`
+
+### 现象
+
+```text
+Unknown column 'provider_name' in 'field list'
+```
+
+### 原因
+
+数据库结构旧，和当前代码版本不一致。
+
+### 解决
+
+重新初始化数据库，确保使用当前版本 SQL。
+
+---
+
+# 三、Dify 接入过程中的问题与解决方案
+
+---
+
+## 11. Dify 接入报 `inputs` 不能为空字典
+
+### 现象
+
+前端聊天页报：
+
+```text
+invalid_param (400)
+inputs
+Input should be a valid dictionary
+input_value=None
+```
+
+### 原因
+
+后端调用 Dify 时，`inputs` 被传成了 `null`。
+
+### 涉及文件
+
+`DifyServiceImpl.java`
+
+路径：
+
+```text
+E:\ruoyi-ai\script\deploy\one-step-script\ruoyi-ai-deploy\ruoyi-ai\ruoyi-modules\ruoyi-chat\src\main\java\org\ruoyi\chat\service\chat\impl\DifyServiceImpl.java
+```
+
+### 解决
+
+在构造 `ChatMessage` 时固定传空对象 `{}`：
+
+### 修改前
+
+```java
+ChatMessage message = ChatMessage.builder()
+        .query(chatRequest.getPrompt())
+        .user(chatRequest.getUserId().toString())
+        .responseMode(ResponseMode.STREAMING)
+        .build();
+```
+
+### 修改后
+
+```java
+Map<String, Object> inputs = new HashMap<>();
+
+ChatMessage message = ChatMessage.builder()
+        .query(chatRequest.getPrompt())
+        .user(chatRequest.getUserId().toString())
+        .responseMode(ResponseMode.STREAMING)
+        .inputs(inputs)
+        .build();
+```
+
+如果 Dify 应用里配置了必填表单字段 `input`，则改成：
+
+```java
+Map<String, Object> inputs = new HashMap<>();
+inputs.put("input", chatRequest.getPrompt());
+```
+
+---
+
+## 12. Dify 报 `Network is unreachable`
+
+### 现象
+
+前端显示：
+
+```text
+Network is unreachable
+```
+
+### 原因
+
+后端容器访问 Dify 网络不稳定，涉及 IPv6 / DNS / 容器网络问题。
+
+### 你做过的验证
+
+在容器里执行：
+
+```powershell
+docker exec -it ruoyi-ai-backend sh -lc "getent hosts api.dify.ai"
+docker exec -it ruoyi-ai-backend sh -lc "curl -I https://api.dify.ai/v1 || wget -S --spider https://api.dify.ai/v1"
+```
+
+### 结果
+
+容器可以访问 Dify，说明不是永久网络故障，更多是请求过程中的会话/接口层问题。
+
+---
+
+## 13. Dify 报 `Conversation Not Exists`
+
+### 现象
+
+第一句能答，第二句报：
+
+```text
+Conversation Not Exists
+```
+
+### 最开始的怀疑
+
+以为是后端没保存 `conversationId`。
+
+### 后来查数据库发现
+
+`chat_session` 表里其实已经有 `conversation_id`：
+
+```sql
+SELECT id, user_id, session_title, conversation_id, create_time
+FROM chat_session
+ORDER BY create_time DESC
+LIMIT 20;
+```
+
+说明本地 session 和 conversation_id 都保存了。
+
+### 真正原因
+
+**前端和后端的上下文机制混用了。**
+
+* 前端 `aiGpt.vue` 每次会重新把历史消息列表拼成 `message`
+* 后端 `DifyServiceImpl` 又用 `conversation_id` 续上下文
+
+这两套同时使用，导致会话冲突。
+
+---
+
+## 14. 前端 `aiGpt.vue` 每次重新拼历史消息，导致多轮会话异常
+
+### 涉及文件
+
+`aiGpt.vue`
+
+路径：
+
+```text
+E:\ruoyi-ai\script\deploy\one-step-script\ruoyi-ai-deploy\ruoyi-web\src\views\mj\aiGpt.vue
+```
+
+### 原始问题代码
+
+你原来有：
+
+```ts
+let historyMesg = await getMessage();
+let message = [...historyMesg];
+```
+
+以及重试时：
+
+```ts
+let historyMesg = await getMessage((+dd.index)-1,1);
+let message = [ { "role": "system", "content": getSystemMessage(+st.value.uuid ) }, ...historyMesg ];
+```
+
+### 原因
+
+前端在“自己维护历史消息”，而后端又在“通过 `conversation_id` 维护历史”，模式冲突。
+
+### 解决原则
+
+**前端不再拼接历史消息，只发当前这一条用户输入。**
+上下文完全交给后端的 `conversation_id`。
+
+---
+
+## 15. 前端还伪造了 `conversationId`
+
+### 原始问题代码
+
+在 `submit()` 里，你原来会自己生成一个假的 `conversationId`：
+
+```ts
+const cid = ...
+chatSet.save({ conversationId: cid })
+await createSession({ id: uuidNum, userId: uid, sessionTitle, conversationId: cid })
+```
+
+### 原因
+
+这会把“假的 conversationId”提前写入本地配置和后端 session，后面 Dify 返回真正 conversationId 时就容易混乱。
+
+### 解决
+
+前端**不再生成 / 保存 fake conversationId**。
+只负责确保 `chat_session` 存在。真正的 conversationId 由后端从 Dify 回调中保存。
+
+---
+
+# 四、`aiGpt.vue` 的最终关键修改
+
+下面是关键变更点，不是再次贴整份文件，而是告诉你最终改了哪些位置。
+
+---
+
+## 修改 1：`gpt.submit` 只发送当前消息
+
+### 修改前
+
+```ts
+let historyMesg = await getMessage();
+let message = [...historyMesg];
+...
+message.push({ role: "user", content: dd.prompt })
+```
+
+### 修改后
+
+```ts
+const message: any[] = []
+
+if (dd.fileBase64 && dd.fileBase64.length > 0) {
+  ...
+} else {
+  message.push({
+    role: 'user',
+    content: dd.prompt,
+  })
+}
+```
+
+---
+
+## 修改 2：`gpt.resubmit` 不再拼整段历史
+
+### 修改前
+
+```ts
+let historyMesg= await getMessage((+dd.index)-1,1);
+let message= [ { "role": "system", "content": getSystemMessage(+st.value.uuid ) }, ...historyMesg ];
+```
+
+### 修改后
+
+```ts
+const promptText = nobj?.requestOptions?.prompt || ''
+const message: any[] = []
+if (promptText)
+  message.push({ role: 'user', content: promptText })
+```
+
+---
+
+## 修改 3：`submit()` 里不再伪造 conversationId
+
+### 修改前
+
+```ts
+if(!nGptStore.conversationId){
+    const cid = ...
+    chatSet.save({ conversationId: cid })
+    ...
+    await createSession({ id: uuidNum, userId: uid, sessionTitle, conversationId: cid })
+}
+```
+
+### 修改后
+
+```ts
+await ensureSessionExists(+st.value.uuid, sessionTitle)
+```
+
+新增辅助函数：
+
+```ts
+async function ensureSessionExists(sessionId: number, sessionTitle: string) {
+  let uid: number | undefined = undefined
+  try {
+    const info = await getUserInfo()
+    uid = Number(info?.data?.user?.userId)
+  } catch {}
+
+  let exists = false
+  try {
+    const resp: any = await getSessionById(sessionId)
+    const data = resp?.data ?? resp?.rows ?? null
+    exists = !!(data && (Array.isArray(data) ? data.length > 0 : true))
+  } catch {
+    exists = false
+  }
+
+  if (!exists) {
+    try {
+      await createSession({
+        id: sessionId,
+        userId: uid,
+        sessionTitle,
+      })
+    } catch {}
+  }
+}
+```
+
+---
+
+# 五、`DifyServiceImpl.java` 的最终关键修改
+
+## 修改 1：固定 `inputs` 为 `{}`
+
+```java
+Map<String, Object> inputs = new HashMap<>();
+// 如果 Dify 有必填 input 字段，就加：inputs.put("input", chatRequest.getPrompt());
+
+ChatMessage message = ChatMessage.builder()
+        .query(chatRequest.getPrompt())
+        .user(chatRequest.getUserId().toString())
+        .responseMode(ResponseMode.STREAMING)
+        .inputs(inputs)
+        .build();
+```
+
+---
+
+## 修改 2：优先在流式回调中保存 `conversationId`
+
+你后来改成了在 `onMessage` / `onMessageEnd` 中保存 `conversationId`，并在错误时清空无效会话 ID。
+虽然排到最后发现核心矛盾主要在前端，但这部分逻辑保留是合理的。
+
+---
+
+# 六、与会话相关的后端接口文件
+
+---
+
+## 16. `ChatSessionController.java`
+
+### 作用
+
+创建 / 查询会话
+
+### 关键接口
+
+```java
+@PostMapping()
+public R<Long> add(@Validated(AddGroup.class) @RequestBody ChatSessionBo bo) {
+    chatSessionService.insertByBo(bo);
+    return R.ok(bo.getId());
+}
+```
+
+这说明前端“新建聊天”时会插入 `chat_session`。
+
+---
+
+## 17. `ChatMessageController.java`
+
+### 作用
+
+保存聊天记录
+
+这和 `conversation_id` 不是同一个层面的核心问题，但它负责落库消息。
+
+---
+
+# 七、数据库验证过程
+
+---
+
+## 18. 如何进入 MySQL 查询
+
+### 命令
+
+```powershell
+docker exec -it ruoyi-ai-mysql mysql -uroot -p
+```
+
+输入密码：
+
+```text
+root
+```
+
+### 进入数据库
+
+```sql
+SHOW DATABASES;
+USE ruoyi-ai;
+SHOW TABLES;
+```
+
+### 查看会话表
+
+```sql
+SELECT id, user_id, session_title, conversation_id, create_time
+FROM chat_session
+ORDER BY create_time DESC
+LIMIT 20;
+```
+
+### 结果
+
+你查到的结果显示：
+
+* `chat_session` 存在
+* `conversation_id` 已经被保存
+
+这一步帮助我们确认：
+**后端会话表不是完全没写，而是前端上下文模式和后端上下文模式冲突。**
+
+---
+
+# 八、Docker 环境现状与重复容器问题
+
+---
+
+## 19. 你现在同时跑了两套环境
+
+### 新的 RuoYi-AI 环境
+
+* `ruoyi-ai-backend`
+* `ruoyi-ai-admin`
+* `ruoyi-ai-web`
+* `ruoyi-ai-mysql`
+* `ruoyi-ai-redis`
+* `ruoyi-ai-weaviate`
+
+### 旧的本地环境
+
+* `ruoyi-local-mysql`
+* `ruoyi-local-redis`
+
+### 以及一整套 Dify
+
+* `docker-api-1`
+* `docker-web-1`
+* `docker-worker-*`
+* `docker-db_postgres-1`
+* `docker-redis-1`
+* ...
+
+### 影响
+
+旧的 `ruoyi-local-*` 容器会和当前环境争夺 3306 / 6379。
+
+### 建议命令
+
+```powershell
+docker stop ruoyi-local-mysql ruoyi-local-redis
+docker rm ruoyi-local-mysql ruoyi-local-redis
+```
+
+---
+
+# 九、前端 / 后端重建命令汇总
+
+---
+
+## 20. 重建后端镜像
+
+```powershell
+cd E:\ruoyi-ai\script\deploy\one-step-script\ruoyi-ai-deploy
+
+wsl -u root -- bash -lc "cd /mnt/e/ruoyi-ai/script/deploy/one-step-script/ruoyi-ai-deploy/ruoyi-ai/script/deploy/build-docker-images/scripts && bash build-ruoyi-backend-image.sh"
+
+docker tag ruoyi-ai-backend:v2.0.5 ruoyi-ai-backend:latest
+
+docker compose up -d --force-recreate ruoyi-backend
+```
+
+---
+
+## 21. 重建前端 web 镜像
+
+```powershell
+cd E:\ruoyi-ai\script\deploy\one-step-script\ruoyi-ai-deploy
+
+wsl -u root -- bash -lc "cd /mnt/e/ruoyi-ai/script/deploy/one-step-script/ruoyi-ai-deploy/ruoyi-ai/script/deploy/build-docker-images/scripts && bash build-ruoyi-web-image.sh"
+
+docker tag ruoyi-ai-web:v2.0.5 ruoyi-ai-web:latest
+
+docker compose up -d --force-recreate ruoyi-web
+```
+
+---
+
+## 22. 查看后端日志
+
+```powershell
+docker logs --tail 200 ruoyi-ai-backend
+```
+
+---
+
+## 23. 查看容器状态
+
+```powershell
+docker compose ps
+docker ps
+```
+
+---
+
+# 十、GitHub 上传与项目整理建议
+
+---
+
+## 24. 应该上传哪个目录
+
+真正的源码仓库应该是：
+
+```text
+E:\ruoyi-ai
+```
+
+不是部署生成目录：
+
+```text
+E:\ruoyi-ai\script\deploy\one-step-script\ruoyi-ai-deploy
+```
+
+---
+
+## 25. 不要上传整个 `ruoyi-ai-deploy`
+
+因为它包含：
+
+* 运行数据：`data/`
+* 生成副本：`ruoyi-ai/ ruoyi-admin/ ruoyi-web`
+* 真实环境变量：`.env`
+* 部署产物
+
+这些不适合进 GitHub。
+
+---
+
+## 26. 适合上传的内容
+
+应该上传：
+
+* 主源码 `E:\ruoyi-ai`
+* 你改过的源码
+* 部署脚本
+* Dockerfile
+* `docker-compose.yaml`
+* MySQL 初始化 SQL
+* `.env.example`
+* 部署文档
+
+---
+
+## 27. `.gitignore` 建议
+
+可以在仓库根目录 `E:\ruoyi-ai\.gitignore` 追加：
+
+```gitignore
+# generated deploy directory
+script/deploy/one-step-script/ruoyi-ai-deploy/
+
+# runtime / build outputs
+**/data/
+**/logs/
+**/target/
+**/dist/
+**/node_modules/
+
+# env
+.env
+.env.*
+!.env.example
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+```
+
+---
+
+## 28. Git 仓库检查命令
+
+```powershell
+cd /d E:\ruoyi-ai
+git status --short
+```
+
+---
+
+# 十一、当前最终结论
+
+---
+
+## 29. Dify 现在的核心问题总结
+
+### 已解决
+
+* Docker 能启动
+* MySQL / Redis / Weaviate 能跑
+* 后端能启动
+* MCP 能启动
+* Dify `inputs = null` 已解决
+* Dify 第一轮聊天能成功
+
+### 真正根因
+
+**前端 `aiGpt.vue` 同时使用“历史消息拼接模式”，而后端使用“conversation_id 模式”，两套上下文机制冲突。**
+
+### 最终正确方案
+
+* 前端：每次只发送当前这一条 prompt
+* 后端：通过 `chat_session.conversation_id` 维护上下文
+* 前端不再伪造 `conversationId`
+
+---
+
+# 十二、你可以整理给组员的最终部署说明建议
+
+建议你后面在仓库里写一个 `README-deploy.md`，至少写：
+
+1. 先安装 Docker Desktop + WSL
+2. clone 主仓库
+3. 复制 `.env.example` 为 `.env`
+4. 修改数据库密码 / API Key
+5. 执行构建命令
+6. 启动：
+
+   ```powershell
+   docker compose up -d
+   ```
+7. 默认端口：
+
+   * 后端：6039
+   * admin：8082
+   * web：8081
+   * mysql：3307
+   * redis：6380
+
+---
+
+如果你愿意，我下一条可以继续帮你把这些内容整理成一份 **可直接放进仓库的 README-deploy.md 模板**。

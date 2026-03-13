@@ -1,0 +1,115 @@
+version: '3'
+
+services:
+  mysql:
+    image: registry.cn-shenzhen.aliyuncs.com/breeze-project/mysql:8.0.33
+    container_name: ruoyi-ai-mysql
+    env_file:
+      - ./.env
+    environment:
+      - MYSQL_ROOT_PASSWORD=root
+      - MYSQL_DATABASE=ruoyi-ai
+    ports:
+      - "3307:3306"
+    volumes:
+      - ./mysql-init:/docker-entrypoint-initdb.d
+      - ./data/mysql:/var/lib/mysql
+    command:
+      --default-authentication-plugin=mysql_native_password
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_general_ci
+      --explicit_defaults_for_timestamp=true
+      --lower_case_table_names=1
+    restart: always
+    networks:
+      - ruoyi-net
+
+  redis:
+    image: registry.cn-shenzhen.aliyuncs.com/breeze-project/redis:6.2
+    container_name: ruoyi-ai-redis
+    env_file:
+      - ./.env
+    ports:
+      - "6380:6379"
+    volumes:
+      - ./data/redis:/data
+    command: redis-server --appendonly yes ${REDIS_PASSWORD:+--requirepass ${REDIS_PASSWORD}}
+    restart: always
+    networks:
+      - ruoyi-net
+
+  weaviate:
+    image: registry.cn-shenzhen.aliyuncs.com/breeze-project/weaviate:1.30.0
+    container_name: ruoyi-ai-weaviate
+    ports:
+      - "50050:8080"
+      - "50051:50051"
+    volumes:
+      - ./data/weaviate:/var/lib/weaviate
+    env_file:
+      - ./.env
+    environment:
+      - QUERY_DEFAULTS_LIMIT=25
+      - AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=true
+      - PERSISTENCE_DATA_PATH=/var/lib/weaviate
+      - DEFAULT_VECTORIZER_MODULE=none
+      - ENABLE_MODULES=text2vec-cohere,text2vec-huggingface,text2vec-palm,text2vec-openai,generative-openai,generative-cohere,generative-palm,ref2vec-centroid,reranker-cohere,qna-openai
+      - CLUSTER_HOSTNAME=node1
+    command: --host 0.0.0.0 --port 8080 --scheme http
+    restart: always
+    networks:
+      - ruoyi-net
+
+  ruoyi-backend:
+    image: ruoyi-ai-backend:latest
+    container_name: ruoyi-ai-backend
+    env_file:
+      - ./.env
+    ports:
+      - "6039:6039"
+    environment:
+      - SERVER_PORT=6039
+      - DB_URL=jdbc:mysql://mysql:3306/ruoyi-ai?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=true&serverTimezone=GMT%2B8&autoReconnect=true&rewriteBatchedStatements=true
+      - DB_USERNAME=root
+      - DB_PASSWORD=root
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_DATABASE=0
+      - REDIS_PASSWORD=
+      - REDIS_TIMEOUT=10s
+      - TZ=Asia/Shanghai
+    volumes:
+      - ./data/logs:/ruoyi/server/logs
+    restart: always
+    depends_on:
+      - mysql
+      - redis
+      - weaviate
+    networks:
+      - ruoyi-net
+
+  ruoyi-admin:
+    image: ruoyi-ai-admin:latest
+    container_name: ruoyi-ai-admin
+    ports:
+      - "8082:80"
+    restart: always
+    depends_on:
+      - ruoyi-backend
+    networks:
+      - ruoyi-net
+
+  ruoyi-web:
+    image: ruoyi-ai-web:latest
+    container_name: ruoyi-ai-web
+    ports:
+      - "8081:80"
+    restart: always
+    depends_on:
+      - ruoyi-backend
+    networks:
+      - ruoyi-net
+
+networks:
+  ruoyi-net:
+    driver: bridge
