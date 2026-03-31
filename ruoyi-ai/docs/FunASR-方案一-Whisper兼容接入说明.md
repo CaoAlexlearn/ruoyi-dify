@@ -1,8 +1,8 @@
-# FunASR 方案一接入说明
+# FunASR 接入方案说明
 
 ## 1. 方案目标
 
-本方案的目标是：**不大改现有 RuoYi-AI 前后端语音识别链路，在 FunASR 前面增加一层 OpenAI Whisper 兼容适配服务，让现有项目继续按 `whisper` 的调用方式工作。**
+本方案的目标是：不大改现有 RuoYi-AI 前后端语音识别链路，在 FunASR 前面增加一层 OpenAI Whisper 兼容适配服务，让现有项目继续按 `whisper` 的调用方式工作。**
 
 这意味着：
 
@@ -25,7 +25,7 @@
 8. 接口返回 `{ "text": "..." }`
 9. 前端拿到 `text` 后，把识别结果写回聊天输入并继续进入聊天流程
 
-## 3. 方案一的核心思路
+## 3. 方案核心思路
 
 方案一不直接修改前端交互逻辑，也不要求先把后端重构成独立 ASR Provider。
 
@@ -220,7 +220,7 @@ http://your-funasr-adapter:port/v1/audio/transcriptions
 
 而不是一次性改动整条链路。
 
-## 7. 方案一的优点
+## 7. 方案优点
 
 - 改动最小
 - 前端几乎不需要改
@@ -228,7 +228,7 @@ http://your-funasr-adapter:port/v1/audio/transcriptions
 - 风险小，适合先跑通
 - 后面切回 Whisper 或切到其他 ASR 也方便
 
-## 8. 方案一的缺点
+## 8. 方案缺点
 
 - 你需要额外维护一个适配服务
 - 协议层语义上是在“伪装成 Whisper”
@@ -252,50 +252,46 @@ http://your-funasr-adapter:port/v1/audio/transcriptions
 
 ### 10.1 前端文件
 
-1. `C:\Users\信元公众\Desktop\ruoyi-ai-deploy-github\ruoyi-web\src\views\mj\aiGpt.vue`
+1. `ruoyi-ai-deploy-github\ruoyi-web\src\views\mj\aiGpt.vue`
    作用：前端语音上传、触发 `gpt.whisper`、接收识别结果并回填聊天内容。
 
-2. `C:\Users\信元公众\Desktop\ruoyi-ai-deploy-github\ruoyi-web\src\api\openapi.ts`
+2. `ruoyi-ai-deploy-github\ruoyi-web\src\api\openapi.ts`
    作用：定义 `whisperUpload(formData)`，向后端 `/chat/audio` 发起上传请求。
 
-3. `C:\Users\信元公众\Desktop\ruoyi-ai-deploy-github\ruoyi-web\src\api\Recognition.ts`
+3. `ruoyi-ai-deploy-github\ruoyi-web\src\api\Recognition.ts`
    作用：浏览器原生语音识别封装；不属于 Whisper 上传主链，但属于当前语音相关能力范围内文件。
 
-4. `C:\Users\信元公众\Desktop\ruoyi-ai-deploy-github\ruoyi-web\src\views\mj\aiGptInput.vue`
+4. `ruoyi-ai-deploy-github\ruoyi-web\src\views\mj\aiGptInput.vue`
    作用：前端录音或触发语音相关操作的入口之一，会触发 `gpt.whisper` 或 ASR 操作。
 
 ### 10.2 后端文件
 
-5. `C:\Users\信元公众\Desktop\ruoyi-ai-deploy-github\ruoyi-ai\ruoyi-modules\ruoyi-chat\src\main\java\org\ruoyi\chat\controller\chat\ChatController.java`
+5. `ruoyi-ai-deploy-github\ruoyi-ai\ruoyi-modules\ruoyi-chat\src\main\java\org\ruoyi\chat\controller\chat\ChatController.java`
    作用：后端 `/chat/audio` 控制器入口，接收前端上传音频。
 
-6. `C:\Users\信元公众\Desktop\ruoyi-ai-deploy-github\ruoyi-ai\ruoyi-modules\ruoyi-chat\src\main\java\org\ruoyi\chat\service\chat\ISseService.java`
+6. `ruoyi-ai-deploy-github\ruoyi-ai\ruoyi-modules\ruoyi-chat\src\main\java\org\ruoyi\chat\service\chat\ISseService.java`
    作用：定义语音转文本服务接口 `speechToTextTranscriptionsV2(MultipartFile file)`。
 
-7. `C:\Users\信元公众\Desktop\ruoyi-ai-deploy-github\ruoyi-ai\ruoyi-modules\ruoyi-chat\src\main\java\org\ruoyi\chat\service\chat\impl\SseServiceImpl.java`
+7. `ruoyi-ai\ruoyi-modules\ruoyi-chat\src\main\java\org\ruoyi\chat\service\chat\impl\SseServiceImpl.java`
    作用：后端语音转文本服务实现，当前会调用底层 OpenAI 兼容客户端。
 
 ### 10.3 底层 OpenAI 兼容调用文件
 
-8. `C:\Users\信元公众\Desktop\ruoyi-ai-deploy-github\ruoyi-ai\ruoyi-common\ruoyi-common-chat\src\main\java\org\ruoyi\common\chat\openai\OpenAiStreamClient.java`
+8. `ruoyi-ai-deploy-github\ruoyi-ai\ruoyi-common\ruoyi-common-chat\src\main\java\org\ruoyi\common\chat\openai\OpenAiStreamClient.java`
    作用：底层 OpenAI 兼容客户端，负责音频转写请求的具体发送。
 
-9. `C:\Users\信元公众\Desktop\ruoyi-ai-deploy-github\ruoyi-ai\ruoyi-common\ruoyi-common-chat\src\main\java\org\ruoyi\common\chat\openai\OpenAiApi.java`
+9. `ruoyi-ai-deploy-github\ruoyi-ai\ruoyi-common\ruoyi-common-chat\src\main\java\org\ruoyi\common\chat\openai\OpenAiApi.java`
    作用：定义 OpenAI 兼容接口，其中包含 `POST v1/audio/transcriptions`。
 
-10. `C:\Users\信元公众\Desktop\ruoyi-ai-deploy-github\ruoyi-ai\ruoyi-common\ruoyi-common-chat\src\main\java\org\ruoyi\common\chat\entity\whisper\WhisperResponse.java`
+10. `ruoyi-ai-deploy-github\ruoyi-ai\ruoyi-common\ruoyi-common-chat\src\main\java\org\ruoyi\common\chat\entity\whisper\WhisperResponse.java`
     作用：语音识别返回结果对象，当前前后端核心使用字段通常是 `text`。
 
-11. `C:\Users\信元公众\Desktop\ruoyi-ai-deploy-github\ruoyi-ai\ruoyi-common\ruoyi-common-chat\src\main\java\org\ruoyi\common\chat\entity\whisper\Transcriptions.java`
+11. `ruoyi-ai-deploy-github\ruoyi-ai\ruoyi-common\ruoyi-common-chat\src\main\java\org\ruoyi\common\chat\entity\whisper\Transcriptions.java`
     作用：语音转文本请求对象定义。
 
-12. `C:\Users\信元公众\Desktop\ruoyi-ai-deploy-github\ruoyi-ai\ruoyi-common\ruoyi-common-chat\src\main\java\org\ruoyi\common\chat\entity\whisper\Whisper.java`
+12. `ruoyi-ai-deploy-github\ruoyi-ai\ruoyi-common\ruoyi-common-chat\src\main\java\org\ruoyi\common\chat\entity\whisper\Whisper.java`
     作用：Whisper 相关基础模型定义，包含 `whisper-1` 等信息。
 
-### 10.4 本次新增文档文件
-
-13. `C:\Users\信元公众\Desktop\ruoyi-ai-deploy-github\ruoyi-ai\docs\FunASR-方案一-Whisper兼容接入说明.md`
-    作用：记录方案一详细过程、链路和涉及文件清单。
 
 ## 11. 推荐落地顺序
 
@@ -305,5 +301,3 @@ http://your-funasr-adapter:port/v1/audio/transcriptions
 2. 用 Postman 或 curl 验证适配服务是否能返回 `{ "text": "..." }`
 3. 再让 RuoYi-AI 后端改为调用该适配服务
 4. 最后联调前端上传和聊天回填流程
-
-这样可以把问题分层定位，避免前后端和语音服务一起改动时难以排查。
